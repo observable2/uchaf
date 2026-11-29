@@ -6,7 +6,7 @@
     #### *Uchaf*, by John Cayley
     Working notebook for this piece, made from the Scoring Template
     (version 1.0.0; the cells it shares with the template are synced to
-    version 1.4.0: `node ../scoringthespeltair/scripts/check-notebooks.mjs`
+    version 1.5.0: `node ../scoringthespeltair/scripts/check-notebooks.mjs`
     checks). It measures the verses in the `galley` cell, builds the
     scores (the recorded read-in, and the generated scores that the
     player makes anew each time) and exports `spels.json` (and `spels-raw.json`), `paras.json`,
@@ -25,6 +25,7 @@
     // outside a project.)
     const { createConfig, configSchema, measuredWith } = await import("scoringthespeltair/config.js")
     const { typeCss } = await import("scoringthespeltair/typography.js")
+    const { spelHtml, fontCss: engineFontCss, escapeText } = await import("scoringthespeltair/spel-html.js")
     const { scoreFromTimings, toggleItems, pauseItem } = await import("scoringthespeltair/score.js")
 
     // createConfig gives every setting the engine's default (see the
@@ -247,7 +248,7 @@
     // player warns if its type differs from what the spels were
     // measured in.
     // spels-raw.json: a copy of spels.json as the notebook makes it,
-    // for when spels.json is edited by hand (positions, text, html).
+    // for when spels.json is edited by hand (positions, text).
     // Compare them (`diff spels-raw.json spels.json`) to see the edits.
     const WITH_RAW = true
     const piece = {
@@ -259,7 +260,9 @@
       // the sequence of scores: arrays of { id, duration } items and
       // generator names or { generator, args }
       "scores.json": scores,
-      "config.json": JSON.parse(JSON.stringify(config)),
+      // the galley's font names go with the config: the player makes each
+      // spel's span from its record and this table (spelHtml)
+      "config.json": JSON.parse(JSON.stringify({ ...config, ...(Object.keys(fonts).length ? { fonts } : {}) })),
       "measured.json": measuredWith(config)
     }
     // JSON with one record per line: each element of a top-level array,
@@ -307,10 +310,10 @@
         if (!base) throw new Error(`No spel "${at}" in verse 1 for the alternate "${string}"`)
         const index = all.size
         const id = `${slugify(string)}-${index}`
-        // the base's html with the alternate's id and string (the
-        // span's own tag has no ">" inside it)
-        const html = base.html.replace(/^(<span id=")[^"]*(".*?>)[\s\S]*(<\/span>)$/, `$1${id}$2${string}$3`)
-        all.set(id, { ...base, id, index, string, start: null, end: null, implicit: false, para: null, alternateOf: base.id, html })
+        // the base's record with the alternate's id and string (the
+        // base's markup, `inner`, is not the alternate's)
+        const { inner, ...plain } = base
+        all.set(id, { ...plain, id, index, string, start: null, end: null, implicit: false, para: null, alternateOf: base.id })
       }
       return all
     })()
@@ -324,7 +327,7 @@
     const paraList = layout.order.para.map((name) => paras[name])
   </script>
   <script id="5892" type="module" pinned="">
-    // Check: one box per ofld, each spel placed (by its html) at
+    // Check: one box per ofld, each spel placed (by spelHtml) at
     // leftvw/topvw with its bounding box outlined; the table lists
     // the recorded data.
     const preview = document.createElement("div");
@@ -333,7 +336,7 @@
       const height = Math.max(...list.map((s) => s.topvw + s.heightvw)) + 2;
       const inner = list.map((s) =>
         `<div style="position:absolute;left:${s.leftvw}vw;top:${s.topvw}vw;width:${s.widthvw}vw;height:${s.heightvw}vw;outline:1px solid rgba(255,0,0,.4)"></div>`
-        + s.html.replace('class="spel"', 'class="spel visible"')).join("");
+        + spelHtml(s, { fonts, visible: true })).join("");
       return `<div><b>ofld ${name}</b><div class="set" style="height:${height}vw;outline:1px dotted gray;margin-bottom:1vw">${inner}</div></div>`;
     }).join("");
     display(preview);
@@ -588,12 +591,10 @@
         const topvw = r3(pxToVw(m.top - origin.get(s.ofld)));
         const indentvw = r3(pxToVw(m.indent));
         const inner = inners[i];
-        const attr = id.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
         return {
-          id, index: i, string: s.text, start: s.start, end: s.end, implicit: !!s.implicit,
+          id, index: i, string: s.text, ...(inner !== escapeText(s.text) ? { inner } : {}), start: s.start, end: s.end, implicit: !!s.implicit,
           para: s.para, clmn: s.clmn, ofld: s.ofld, sctn: s.sctn, chpt: s.chpt, font: s.font,
-          leftvw, topvw, widthvw: r3(pxToVw(m.width)), heightvw: r3(pxToVw(m.height)), indentvw,
-          html: `<span id="${attr}" class="spel" style="left:${leftvw}vw;top:${topvw}vw;white-space:pre${indentvw ? `;text-indent:${indentvw}vw` : ""}${s.font ? `;${fontCss(s.font)}` : ""}">${inner}</span>`
+          leftvw, topvw, widthvw: r3(pxToVw(m.width)), heightvw: r3(pxToVw(m.height)), indentvw
         };
       });
     }
@@ -894,11 +895,7 @@
     // The CSS declarations of a font name ("" for none): its family and
     // its size, if it has one. Single quotes, so it can sit inside a
     // style="..." attribute.
-    const fontCss = (name) => {
-      if (!name) return ""
-      const { family, sizeVw } = fontEntry(name)
-      return `font-family:'${family}', serif` + (sizeVw ? `;font-size:${sizeVw}vw` : "")
-    }
+    const fontCss = (name) => engineFontCss(name, fonts)
   </script>
   <script id="1051" type="module">
     // converts pixel measurements to vw (viewport width) units of css
