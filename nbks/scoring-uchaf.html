@@ -6,7 +6,7 @@
     #### *Uchaf*, by John Cayley
     Working notebook for this piece, made from the Scoring Template
     (version 1.0.0; the cells it shares with the template are synced to
-    version 1.5.0: `node ../scoringthespeltair/scripts/check-notebooks.mjs`
+    version 1.8.0: `node ../scoringthespeltair/scripts/check-notebooks.mjs`
     checks). It measures the verses in the `galley` cell, builds the
     scores (the recorded read-in, and the generated scores that the
     player makes anew each time) and exports `spels.json` (and `spels-raw.json`), `paras.json`,
@@ -52,7 +52,6 @@
       // the scores do their own fading: they toggle spels on and off
       // (the legacy form of fadeOut: "scored")
       fadeWords: -1,
-      cycleScores: true,  // one cycle plays every score in turn
       // the original's interScore, 200 hundredths of a second
       interScoreMs: 2000,
       // the original's interCycle (it also waited 1.5 s before the
@@ -170,7 +169,7 @@
   </script>
   <script id="5741" type="module" pinned="">
     // The score of the piece: scores.json is a sequence of scores that
-    // the cycle plays in turn (config.cycleScores). Each is an array
+    // the cycle plays in turn. Each is an array
     // of { id, duration } items (duration in ms), or the name of a
     // generator (see nbks/data/generators.js), which the player calls
     // each time that score comes round, so a shuffled score is a new
@@ -535,7 +534,7 @@
       const host = document.createElement("div");
       host.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;pointer-events:none";
       const box = elem.cloneNode(true);
-      if (!keepRules) box.querySelectorAll(".ofld-rule").forEach((hr) => hr.remove());
+      if (!keepRules) box.querySelectorAll(".ofld-rule, .ofld-gap").forEach((hr) => hr.remove());
       host.append(box);
       document.body.append(host);
       try {
@@ -710,7 +709,9 @@
     //     again at 0, and blank lines before its first spel count. The spels' vertical measurements, taken from
     //     this element, are therefore actual ones;
     //   - every ofld after the first is preceded by
-    //     <hr class="ofld-rule">. The rules are for the maker only:
+    //     <hr class="ofld-rule">, and by an <div class="ofld-gap"> where
+    //     a lifted clmn is taller than the rest of its ofld. The rules
+    //     and gaps are for the maker only:
     //     getSpelArray measures without them, so that vertical
     //     positions stay "virtual" (each ofld measured from the top
     //     of its top-most spel box).
@@ -725,7 +726,8 @@
       // wrappers are display only: getSpelArray leaves them out.)
       decorateGalley(elem, parsed);
       // rules first: they only split text nodes, never change the text
-      parsed.ofld.filter((o) => parsed.spel.length && o.start > parsed.spel[0].start).forEach((o) => {
+      const ruled = parsed.ofld.filter((o) => parsed.spel.length && o.start > parsed.spel[0].start);
+      ruled.forEach((o) => {
         const hr = document.createElement("hr");
         hr.className = "ofld-rule";
         insertAtOffset(elem, o.start, hr);
@@ -794,6 +796,28 @@
           div.style.cssText = `position:absolute;left:0;margin-top:${-r3(pxToVw(lift))}vw`;
           wrapRange(elem, e.start, e.end, div);
         });
+      // A lifted clmn left the flow, so an ofld is only as tall as its
+      // clmn that stayed, and the rule that ends it (with the next
+      // ofld after it) would cut across a taller clmn. Push each rule,
+      // in order, below the lowest spel of the ofld before it, with an
+      // <div class="ofld-gap"> (display only, like the rule).
+      ruled.forEach((o, k) => {
+        const from = parsed.ofld[parsed.ofld.indexOf(o) - 1]?.start ?? 0;
+        const hr = elem.querySelectorAll(".ofld-rule")[k];
+        const need = inHost(elem, true, (box, boxRect) => {
+          const rule = box.querySelectorAll(".ofld-rule")[k].getBoundingClientRect().top;
+          const bottoms = Array.from(box.querySelectorAll("span.spelm"))
+            .filter((span) => parsed.spel[span.dataset.i].start >= from && parsed.spel[span.dataset.i].start < o.start)
+            .map((span) => span.getBoundingClientRect().bottom);
+          return bottoms.length ? Math.max(...bottoms) - rule : 0;
+        });
+        if (need > 0) {
+          const gap = document.createElement("div");
+          gap.className = "ofld-gap";
+          gap.style.cssText = `height:calc(${r3(pxToVw(need))}vw + 0.4em)`;
+          hr.before(gap);
+        }
+      });
       // The lifted clmns left the flow, so the copy would be only as
       // tall as the clmn that stayed. Make it at least as tall as the
       // tallest clmn: down to the lowest spel, as displayed.
@@ -959,7 +983,7 @@
     verse 2 stands where the same spel of verse 1 does, and the two
     overlap on the screen. Five *alternate* spels share the places of
     other spels (the `layout` cell). The score is not one linear score
-    per para but a sequence (`scores`, with `cycleScores`), partly
+    per para but a sequence (`scores`), partly
     composed here from the recording's timings (`scoreFromTimings`) and
     partly *generated* by the player each time round
     (`nbks/data/generators.js`, with the engine's `options.generators`).

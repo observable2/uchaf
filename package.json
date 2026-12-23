@@ -4,7 +4,7 @@
   "private": true,
   "dependencies": {
     "@observablehq/notebook-kit": "latest",
-    "scoringthespeltair": "github:observable2/scoringthespeltair#v0.18.0"
+    "scoringthespeltair": "github:observable2/scoringthespeltair#v0.20.0"
   },
   "scripts": {
     "preview": "rm -rf node_modules/.vite && notebooks preview --root nbks --template nbks/custom.tmpl",

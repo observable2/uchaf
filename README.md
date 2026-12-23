@@ -59,7 +59,7 @@ Original (`@shadoof/uchaf-app`, `index.html`), then what replaced it:
   `nbks/data/generators.js` as `jjnn`, `vshuffle`, `chorus`, called by the
   engine (`options.generators`).
 - `play()` (`config.interScore`, `interCycle`, `scoredPause`): the engine's
-  `play()` with `cycleScores`, `fadeWords: -1`, `interScoreMs`,
+  `play()` with `fadeWords: -1`, `interScoreMs`,
   `interCycleMs`.
 - `style.css`, `#display` (hand-calculated width): `nbks/index.html`, with
   the type and fade times from `typeCss(config)` and the field centred on
