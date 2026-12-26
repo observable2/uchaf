@@ -6,7 +6,7 @@
     #### *Uchaf*, by John Cayley
     Working notebook for this piece, made from the Scoring Template
     (version 1.0.0; the cells it shares with the template are synced to
-    version 1.8.0: `node ../scoringthespeltair/scripts/check-notebooks.mjs`
+    version 1.10.0: `node ../scoringthespeltair/scripts/check-notebooks.mjs`
     checks). It measures the verses in the `galley` cell, builds the
     scores (the recorded read-in, and the generated scores that the
     player makes anew each time) and exports `spels.json` (and `spels-raw.json`), `paras.json`,
@@ -577,7 +577,9 @@
       // ofld origins: the top of each ofld's top-most box (each
       // clmn's top-most box is already there)
       const origin = new Map();
-      spels.forEach((s, i) => origin.set(s.ofld, Math.min(origin.get(s.ofld) ?? Infinity, measured[i].top)));
+      // (without the markup's offsets down, which are in the measured
+      // tops: they move the spels, not the origin)
+      spels.forEach((s, i) => origin.set(s.ofld, Math.min(origin.get(s.ofld) ?? Infinity, measured[i].top - s.shifty * (vWidth / 100))));
       return spels.map((s, i) => {
         const m = measured[i];
         // slug-number; the number keeps ids unique. An id that would
@@ -733,7 +735,8 @@
         insertAtOffset(elem, o.start, hr);
       });
       parsed.spel.forEach((s, i) => {
-        const shift = clmnOffset(cont[i].clmn);
+        // config.clmnRight for clmn:right, and the markup's offsets across
+        const shift = r3(clmnOffset(cont[i].clmn) + cont[i].shiftx);
         wrapSpel(elem, s.start, s.end, i, shift ? `position:relative;left:${shift}vw` : "");
       });
       // a new clmn resets the top, as a new ofld does: measure the
@@ -796,6 +799,13 @@
           div.style.cssText = `position:absolute;left:0;margin-top:${-r3(pxToVw(lift))}vw`;
           wrapRange(elem, e.start, e.end, div);
         });
+      // The markup's offsets down (ofld,2,-2 clmn:right,-2), now that the
+      // clmns are lifted (lifting would undo them). The span stays in the
+      // flow: position:relative moves where it is drawn and measured.
+      elem.querySelectorAll("span.spelm").forEach((span) => {
+        const down = r3(cont[span.dataset.i].shifty);
+        if (down) { span.style.position = "relative"; span.style.top = `${down}vw`; }
+      });
       // A lifted clmn left the flow, so an ofld is only as tall as its
       // clmn that stayed, and the rule that ends it (with the next
       // ofld after it) would cut across a taller clmn. Push each rule,
@@ -839,6 +849,22 @@
     // order.
     const markupKinds = ["spel", "para", "clmn", "ofld", "sctn", "chpt", "font"];
 
+    // The offset of "ofld,2,-2" or "clmn:right,-2": across and down, in
+    // vw (one that is missing or empty is 0; "vw" may follow a number).
+    // Only an opening ofld or clmn takes one.
+    const parseOffset = (token, close, kind, text) => {
+      if (close || (kind !== "ofld" && kind !== "clmn")) throw new Error(`Only an opening ofld or clmn takes an offset: ${token}`);
+      const numbers = text.slice(1).split(",");
+      if (numbers.length > 2) throw new Error(`An offset is across and down only: ${token}`);
+      const [dx, dy] = [0, 1].map((i) => {
+        const word = (numbers[i] ?? "").replace(/vw$/, "");
+        const value = word === "" ? 0 : Number(word);
+        if (!Number.isFinite(value)) throw new Error(`Bad offset in ${token}: "${numbers[i]}" is not a number of vw`);
+        return value;
+      });
+      return { dx, dy };
+    };
+
     const parseMarkup = (root) => {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_COMMENT);
       const open = Object.fromEntries(markupKinds.map((k) => [k, []]));
@@ -850,17 +876,19 @@
         if (!n.data.startsWith("@")) continue; // ordinary comment
         const toks = n.data.slice(1).trim().split(/\s+/).filter(Boolean)
           .map((t) => {
-            const m = t.match(/^(\/)?(\w+)(?::(.+))?$/);
+            // kind, kind:name, and for an ofld or a clmn an offset in vw
+            // after commas, across then down: ofld,2,-2 clmn:right,-2
+            const m = t.match(/^(\/)?(\w+)(?::([^,]+))?((?:,[^,]*)*)$/);
             if (!m || !markupKinds.includes(m[2])) throw new Error(`Bad markup token: ${t}`);
-            return { close: !!m[1], kind: m[2], name: m[3] };
+            return { close: !!m[1], kind: m[2], name: m[3], ...(m[4] ? parseOffset(t, m[1], m[2], m[4]) : {}) };
           })
           .sort((a, b) => b.close - a.close); // closes first
         for (const t of toks) {
           if (t.close) {
             const o = open[t.kind].pop();
             if (!o) throw new Error(`Unmatched /${t.kind} at offset ${text.length}`);
-            ents[t.kind].push({ kind: t.kind, name: o.name, start: o.start, end: text.length, text: text.slice(o.start, text.length) });
-          } else open[t.kind].push({ name: t.name, start: text.length });
+            ents[t.kind].push({ kind: t.kind, name: o.name, start: o.start, end: text.length, text: text.slice(o.start, text.length), ...(o.dx === undefined ? {} : { dx: o.dx, dy: o.dy }) });
+          } else open[t.kind].push({ name: t.name, start: text.length, dx: t.dx, dy: t.dy });
         }
       }
       for (const k of markupKinds) if (open[k].length) throw new Error(`Unclosed ${k}`);
@@ -899,7 +927,12 @@
       const innermost = (k, s) => keyed[k].reduce((best, e) =>
         e.start <= s.start && s.end <= e.end && (!best || e.end - e.start <= best.end - best.start) ? e : best, null);
       return parsed.spel.map((s) => {
-        const c = Object.fromEntries(kinds.map((k) => [k, innermost(k, s)?.key ?? null]));
+        const inner = Object.fromEntries(kinds.map((k) => [k, innermost(k, s)]));
+        const c = Object.fromEntries(kinds.map((k) => [k, inner[k]?.key ?? null]));
+        // the offset (vw) that its ofld and its clmn give it (markup:
+        // ofld,2,-2 clmn:right,-2)
+        c.shiftx = (inner.ofld?.dx ?? 0) + (inner.clmn?.dx ?? 0);
+        c.shifty = (inner.ofld?.dy ?? 0) + (inner.clmn?.dy ?? 0);
         // a spel outside every para is in its ofld's implicit para (an
         // ofld with no para markup is one para, as a galley with no
         // ofld markup is one ofld, "galley"): a score is always of a
